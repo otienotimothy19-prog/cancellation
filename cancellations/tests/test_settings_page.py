@@ -68,7 +68,7 @@ class SettingsPageTests(TestCase):
         self.assertNotContains(page, "boss@imoth.test")
 
     @override_settings(PRODUCTION_PORTAL_URL="https://portal.test", PRODUCTION_PORTAL_TOKEN="t" * 40,
-                       MAILBOX_PASSWORD="secret-pw-123", PORTAL_SSO_LOGIN_URL="https://portal.test/cancellations/open")
+                       MAILBOX_PASSWORD="secret-pw-123", PORTAL_SSO_LOGIN_URL="https://portal.test/open/cancellations")
     def test_connections_show_status_never_secrets(self):
         self.client.force_login(self.admin)
         page = self.client.get(self.url)

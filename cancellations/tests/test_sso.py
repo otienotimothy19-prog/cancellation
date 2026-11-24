@@ -16,7 +16,7 @@ from .factories import make_user
 
 SECRET = "k" * 40
 ON = {"CANCELLATIONS_SSO_SECRET": SECRET, "PORTAL_SSO_ENABLED": True,
-      "PORTAL_SSO_LOGIN_URL": "https://portal.test/cancellations/open"}
+      "PORTAL_SSO_LOGIN_URL": "https://portal.test/open/cancellations"}
 
 
 def claims(**kw):
@@ -114,7 +114,7 @@ class PortalSignInTests(TestCase):
     def test_login_page_offers_portal_sign_in(self):
         page = self.client.get(reverse("login"))
         self.assertContains(page, "Sign in with the Production Portal")
-        self.assertContains(page, 'href="https://portal.test/cancellations/open"')
+        self.assertContains(page, 'href="https://portal.test/open/cancellations"')
 
 
 class PortalSignInOffTests(TestCase):

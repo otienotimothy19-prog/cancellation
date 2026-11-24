@@ -1,0 +1,50 @@
+"""Served under /cancellations on a shared address (App Platform strips the prefix before Django)."""
+
+from django.test import TestCase, override_settings
+from django.urls import reverse, set_script_prefix
+
+from .factories import make_user
+
+PREFIXED = {"FORCE_SCRIPT_NAME": "/cancellations", "SESSION_COOKIE_PATH": "/cancellations/",
+            "CSRF_COOKIE_PATH": "/cancellations/"}
+
+
+@override_settings(**PREFIXED)
+class UrlPrefixTests(TestCase):
+    def setUp(self):
+        set_script_prefix("/cancellations/")  # the real server does this on every request
+        self.addCleanup(set_script_prefix, "/")
+
+    def test_links_and_redirects_carry_the_prefix(self):
+        r = self.client.get("/cases/")  # what Django receives after the prefix is stripped
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "/cancellations/login/?next=/cancellations/cases/")
+        page = self.client.get("/login/")
+        self.assertContains(page, 'name="next"')
+        self.client.force_login(make_user())
+        dash = self.client.get("/")
+        self.assertContains(dash, 'href="/cancellations/cases/"')
+        self.assertContains(dash, 'action="/cancellations/logout/"')
+        self.assertNotContains(dash, 'href="/cases/"')
+
+    def test_cookies_stay_on_the_prefix_with_their_own_names(self):
+        user = make_user()
+        user.set_password("Pass-word-12345")
+        user.save()
+        page = self.client.get("/login/")
+        csrf = page.cookies["imoth_cxl_csrf"]
+        self.assertEqual(csrf["path"], "/cancellations/")
+        r = self.client.post("/login/", {"username": user.username, "password": "Pass-word-12345"})
+        self.assertEqual(r["Location"], "/cancellations/")
+        session = r.cookies["imoth_cxl_session"]
+        self.assertEqual(session["path"], "/cancellations/")
+        self.assertNotIn("sessionid", r.cookies)
+
+    def test_health_check_is_not_prefixed(self):
+        self.assertEqual(self.client.get("/healthz").content, b"ok")
+
+
+class NoPrefixTests(TestCase):
+    def test_unchanged_without_prefix(self):
+        self.assertEqual(reverse("cancellations:case_list"), "/cases/")
+        self.assertEqual(self.client.get("/cases/")["Location"], "/login/?next=/cases/")

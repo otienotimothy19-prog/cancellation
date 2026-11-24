@@ -31,7 +31,7 @@
   </div>
   <div class="card__body settings-intro">
     <p class="muted" style="margin:0">
-      {% if PORTAL_SSO_LOGIN_URL %}Anyone who opens Cancellations from the Production Portal gets an account here automatically, without access. Give them access below.{% else %}People sign in with a password. Add new accounts in <a href="/admin/auth/user/">/admin/</a>, then give them access below.{% endif %}
+      {% if PORTAL_SSO_LOGIN_URL %}Anyone who opens Cancellations from the Production Portal gets an account here automatically, without access. Give them access below.{% else %}People sign in with a password. Add new accounts in <a href="{% url 'admin:auth_user_changelist' %}">the admin pages</a>, then give them access below.{% endif %}
       Administrators manage this page and keep their own password sign-in.
     </p>
     <form method="get" class="settings-search" role="search">

@@ -325,7 +325,8 @@ Set `EMAIL_PROVIDER=postmark` or `mailgun` to send through their API and receive
 | `SLA_ALERT_EMAIL` | no | – | Reminder recipient when the case creator has no email |
 | `SLA_STALE_AFTER_REMINDER_HOURS` | no | `24` | Hours between the reminder and the STALE flag (0 = immediately) |
 | `SLA_CHECK_INTERVAL` | no | `300` | Seconds between SLA checks in the worker |
-| `APP_BASE_URL` | no | – | e.g. `https://cancellations.imoth.co.ke`; adds case links to reminder emails |
+| `APP_BASE_URL` | no | – | The site address without `URL_PREFIX`, e.g. `https://production.imoth.co.ke`; adds case links to reminder emails |
+| `URL_PREFIX` | no | – | Serve under a path of a shared address, e.g. `/cancellations` behind `production.imoth.co.ke` (see [docs/SAME-URL.md](docs/SAME-URL.md)). Empty: the app has its own address |
 | `PRODUCTION_PORTAL_URL` | no | – | Production Portal base URL (no trailing slash). With the token, adds "Find in Production Portal" to New Cancellation |
 | `PRODUCTION_PORTAL_TOKEN` | no | – | **Secret.** The portal's `CANCELLATIONS_API_TOKEN` (32–128 chars) |
 | `CANCELLATIONS_SSO_SECRET` | no | – | **Secret.** One sign-in with the Production Portal: the same 32+ character value as the portal's `CANCELLATIONS_SSO_SECRET`. Off when unset. |

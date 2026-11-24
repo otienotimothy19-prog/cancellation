@@ -40,6 +40,16 @@ DEBUG = env_bool("DEBUG", False)
 SECRET_KEY = env("SECRET_KEY", "dev-insecure-key-change-me" if DEBUG else None, required=True)
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1" if DEBUG else "")
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
+
+# Served under a path of a shared address, e.g. URL_PREFIX=/cancellations behind
+# https://production.imoth.co.ke (App Platform routes /cancellations here and strips it).
+# Empty: the app has its own address, as before.
+URL_PREFIX = ("/" + (env("URL_PREFIX", "") or "").strip().strip("/")).rstrip("/")
+FORCE_SCRIPT_NAME = URL_PREFIX or None
+# Own cookie names and path, so they never mix with the Production Portal's on a shared address.
+SESSION_COOKIE_NAME = "imoth_cxl_session"
+CSRF_COOKIE_NAME = "imoth_cxl_csrf"
+SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = (URL_PREFIX + "/") if URL_PREFIX else "/"
 # Friendly page (with a fresh Sign out button) when a form comes from an out-of-date tab.
 CSRF_FAILURE_VIEW = "cancellations.sso_views.csrf_failure"
 
@@ -235,7 +245,7 @@ EXPORT_API_TOKENS = env_list("EXPORT_API_TOKENS")
 SLA_ALERT_EMAIL = env("SLA_ALERT_EMAIL", "")
 SLA_STALE_AFTER_REMINDER_HOURS = int(env("SLA_STALE_AFTER_REMINDER_HOURS", "24"))
 SLA_CHECK_INTERVAL = int(env("SLA_CHECK_INTERVAL", "300"))  # seconds, in the worker loop
-APP_BASE_URL = env("APP_BASE_URL", "")  # e.g. https://cancellations.imoth.co.ke (links in reminder emails)
+APP_BASE_URL = env("APP_BASE_URL", "")  # site address without URL_PREFIX, e.g. https://production.imoth.co.ke (links in emails)
 
 # --- Production Portal (certificate records) -------------------------------
 # Read-only lookup of issued certificates via the portal's Bearer-token API
@@ -254,4 +264,4 @@ PORTAL_CHECK_DAYS = int(env("PORTAL_CHECK_DAYS", "60"))  # stop checking this ma
 # The same value as the portal's CANCELLATIONS_SSO_SECRET; at least 32 characters, or the feature is off.
 CANCELLATIONS_SSO_SECRET = env("CANCELLATIONS_SSO_SECRET", "") or ""
 PORTAL_SSO_ENABLED = len(CANCELLATIONS_SSO_SECRET) >= 32
-PORTAL_SSO_LOGIN_URL = f"{PRODUCTION_PORTAL_URL}/cancellations/open" if PORTAL_SSO_ENABLED and PRODUCTION_PORTAL_URL else ""
+PORTAL_SSO_LOGIN_URL = f"{PRODUCTION_PORTAL_URL}/open/cancellations" if PORTAL_SSO_ENABLED and PRODUCTION_PORTAL_URL else ""
