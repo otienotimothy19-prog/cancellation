@@ -33,6 +33,12 @@ jobs:
         env:
           EMAIL_PROVIDER: zoho
         run: env -u SECRET_KEY -u MAILBOX_PASSWORD -u DATABASE_URL python manage.py collectstatic --noinput
+      - name: Build step works with an unfilled database binding (App Platform passes "://..." at build time)
+        env:
+          EMAIL_PROVIDER: zoho
+          DATABASE_URL: "://:@:/?sslmode=require"
+          URL_PREFIX: /cancellations
+        run: env -u SECRET_KEY -u MAILBOX_PASSWORD python manage.py collectstatic --noinput
       - name: Migrations are up to date
         run: python manage.py makemigrations --check --dry-run --settings=config.settings_test
       - name: Migrate (includes the append-only trigger on Postgres)
