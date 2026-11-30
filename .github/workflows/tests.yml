@@ -84,7 +84,9 @@ jobs:
                   c.execute('DELETE FROM cancellations_caseevent')
                   raise SystemExit('append-only trigger lost in the copy')
               except Exception as exc:
-                  print('trigger still blocks deletes:', type(exc).__name__)
+                  if 'append-only' not in str(exc):
+                      raise
+                  print('trigger still blocks deletes:', str(exc).splitlines()[0])
           print('copy works:', CaseEvent.objects.count(), 'events')
           "
       - name: Deploy checks
