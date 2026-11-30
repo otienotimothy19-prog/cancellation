@@ -48,3 +48,13 @@ class NoPrefixTests(TestCase):
     def test_unchanged_without_prefix(self):
         self.assertEqual(reverse("cancellations:case_list"), "/cases/")
         self.assertEqual(self.client.get("/cases/")["Location"], "/login/?next=/cases/")
+
+
+@override_settings(ALLOWED_HOSTS=["production.imoth.co.ke"])
+class HealthCheckTests(TestCase):
+    def test_health_check_answers_on_the_internal_ip(self):
+        r = self.client.get("/healthz", HTTP_HOST="100.127.21.79:8080")
+        self.assertEqual((r.status_code, r.content), (200, b"ok"))
+
+    def test_other_pages_still_check_the_host(self):
+        self.assertEqual(self.client.get("/login/", HTTP_HOST="100.127.21.79:8080").status_code, 400)
