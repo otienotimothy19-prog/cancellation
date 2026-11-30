@@ -101,16 +101,15 @@ WSGI_APPLICATION = "config.wsgi.application"
 # PostgreSQL in every deployed environment via DATABASE_URL. Falls back to a local
 # SQLite file only when DATABASE_URL is unset (handy for quick local runs/tests).
 _db_url = os.environ.get("DATABASE_URL", "").strip()
-if _db_url.startswith("://") or "${" in _db_url:
-    # An App Platform database binding (${db.DATABASE_URL}) is only filled in at run time;
-    # during the build it arrives blank ("://..."). collectstatic needs no database, so ignore it
-    # there. Anywhere else this is a misconfiguration: stop rather than fall back to SQLite.
-    if "collectstatic" in sys.argv:
-        os.environ.pop("DATABASE_URL")
-    else:
-        raise ImproperlyConfigured(
-            "DATABASE_URL is not filled in. Check the database binding (e.g. ${cancellation.DATABASE_URL}) "
-            "and that the database is attached to this app.")
+if BUILD_STEP:
+    # App Platform database bindings (${db.DATABASE_URL}, or one built from ${db.HOSTNAME} etc.) are
+    # only filled in at run time; during the build they arrive blank. collectstatic needs no database.
+    os.environ.pop("DATABASE_URL", None)
+elif _db_url.startswith("://") or "${" in _db_url or "@:" in _db_url:
+    # Anywhere else an unfilled binding is a misconfiguration: stop rather than fall back to SQLite.
+    raise ImproperlyConfigured(
+        "DATABASE_URL is not filled in. Check the database binding (e.g. ${cancellation.DATABASE_URL}) "
+        "and that the database is attached to this app.")
 DATABASES = {
     "default": dj_database_url.config(
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",

@@ -39,12 +39,54 @@ jobs:
           DATABASE_URL: "://:@:/?sslmode=require"
           URL_PREFIX: /cancellations
         run: env -u SECRET_KEY -u MAILBOX_PASSWORD python manage.py collectstatic --noinput
+      - name: Build step works with a composed unfilled binding (postgresql://${db.USERNAME}:...)
+        env:
+          EMAIL_PROVIDER: zoho
+          DATABASE_URL: "postgresql://:@:/imoth_cancellations?sslmode=require"
+          URL_PREFIX: /cancellations
+        run: env -u SECRET_KEY -u MAILBOX_PASSWORD python manage.py collectstatic --noinput
       - name: Migrations are up to date
         run: python manage.py makemigrations --check --dry-run --settings=config.settings_test
       - name: Migrate (includes the append-only trigger on Postgres)
         run: python manage.py migrate --noinput --settings=config.settings_test
       - name: Tests on PostgreSQL
         run: python manage.py test cancellations --settings=config.settings_test -v 2
+      - name: Copy into a second PostgreSQL database (rehearses docs/ONE-DATABASE.md)
+        env:
+          PGPASSWORD: imoth
+          TARGET: postgres://imoth:imoth@localhost:5432/imoth_copy_target
+        run: |
+          psql -h localhost -U imoth -d imoth_cancellations -c "CREATE DATABASE imoth_copy_target"
+          python manage.py shell --settings=config.settings_test -c "
+          from cancellations.tests.factories import inbound, make_sent_case, make_user
+          from cancellations.services.inbound import ingest
+          user = make_user('ci')
+          for n in range(3):
+              case = make_sent_case(user)
+              ingest(inbound(subject=f'Re: {case.reference}', message_id=f'<ci-{n}@insurer.test>'))
+          "
+          python manage.py copy_database --settings=config.settings_test --to "$TARGET"
+          python manage.py copy_database --settings=config.settings_test --to "$TARGET" --check
+          # The app works on the copy: new rows get fresh ids (sequences were moved on), events stay append-only.
+          DATABASE_URL="$TARGET" python manage.py shell --settings=config.settings_test -c "
+          from cancellations.models import CaseEvent, AppendOnlyError
+          from cancellations.tests.factories import make_sent_case, make_user
+          make_sent_case(make_user('after-copy'))
+          event = CaseEvent.objects.first()
+          try:
+              event.delete()
+              raise SystemExit('append-only rule lost in the copy')
+          except AppendOnlyError:
+              pass
+          from django.db import connection
+          with connection.cursor() as c:
+              try:
+                  c.execute('DELETE FROM cancellations_caseevent')
+                  raise SystemExit('append-only trigger lost in the copy')
+              except Exception as exc:
+                  print('trigger still blocks deletes:', type(exc).__name__)
+          print('copy works:', CaseEvent.objects.count(), 'events')
+          "
       - name: Deploy checks
         env:
           SECRET_KEY: ci-only-not-a-real-secret-0123456789abcdefghijklmnopqrstuvwxyz
