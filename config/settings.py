@@ -136,7 +136,9 @@ USE_I18N = True
 USE_TZ = True
 
 # --- Static files (served by WhiteNoise) ------------------------------------
-STATIC_URL = "static/"
+# Absolute when served under a prefix: under gunicorn the script prefix is not yet known when
+# settings are first read, so a relative "static/" would become "/static/" (the portal's path).
+STATIC_URL = f"{URL_PREFIX}/static/" if URL_PREFIX else "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STORAGES = {

@@ -58,3 +58,23 @@ class HealthCheckTests(TestCase):
 
     def test_other_pages_still_check_the_host(self):
         self.assertEqual(self.client.get("/login/", HTTP_HOST="100.127.21.79:8080").status_code, 400)
+
+
+class GunicornStaticUrlTests(TestCase):
+    def test_static_files_carry_the_prefix_when_loaded_like_gunicorn(self):
+        # gunicorn loads config.wsgi, which reads settings before any script prefix is set.
+        import os
+        import subprocess
+        import sys
+
+        from django.conf import settings as current
+
+        code = ("from django.core.wsgi import get_wsgi_application; get_wsgi_application();"
+                "from django.conf import settings; from whitenoise.middleware import WhiteNoiseMiddleware;"
+                "print(settings.STATIC_URL, WhiteNoiseMiddleware(lambda r: None).static_prefix)")
+        env = {**os.environ, "DJANGO_SETTINGS_MODULE": "config.settings", "SECRET_KEY": "x", "DEBUG": "false",
+               "URL_PREFIX": "/cancellations", "ALLOWED_HOSTS": "production.imoth.co.ke"}
+        env.pop("DATABASE_URL", None)
+        out = subprocess.run([sys.executable, "-c", code], env=env, cwd=str(current.BASE_DIR),
+                             capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(out, ["/cancellations/static/", "/static/"])
