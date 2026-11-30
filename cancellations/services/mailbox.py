@@ -118,7 +118,9 @@ def poll(client=None, folder=None, limit=200):
             state.last_error = "" if not result.skipped else state.last_error
     except (MailboxError, imaplib.IMAP4.error, OSError) as exc:
         result.error = str(exc)
-        state.last_error = f"{timezone.now():%Y-%m-%d %H:%M} {exc}"
+        # Say which login and server were tried: the worker's settings can differ from the web service's.
+        state.last_error = (f"{timezone.now():%Y-%m-%d %H:%M} {exc} "
+                            f"(as {settings.MAILBOX_USER} on {settings.IMAP_HOST}:{settings.IMAP_PORT})")
         logger.error("Mailbox poll failed: %s", exc)
     finally:
         state.last_polled_at = timezone.now()

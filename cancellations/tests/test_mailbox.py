@@ -1,5 +1,7 @@
 """IMAP polling (Zoho Mail) with a fake IMAP server, and raw-MIME replies with Zoho-style headers."""
 
+from django.conf import settings
+
 import base64
 
 from django.test import TestCase, override_settings
@@ -161,3 +163,4 @@ class MailboxPollTests(TestCase):
         result = poll(client=Broken({}))
         self.assertIn("SELECT", result.error)
         self.assertIn("SELECT", MailboxState.objects.get().last_error)
+        self.assertIn(f"(as {settings.MAILBOX_USER} on {settings.IMAP_HOST}:993)", MailboxState.objects.get().last_error)
