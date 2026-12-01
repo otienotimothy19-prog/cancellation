@@ -19,7 +19,7 @@ from .models import DEFAULT_EMAIL_TEMPLATE, CancellationCase, CaseDocument, Case
 from .permissions import cancellations_role_required
 from .reasons import REASONS, DocType, doc_label
 from .services.documents import ALLOWED_TYPES, save_uploaded_document
-from .services.inbound import dismiss_email, link_email
+from .services.inbound import dismiss_email, link_email, sender_address, trust_sender, _as_msg
 from .services import portal
 from .services.suggest import suggest as suggest_outcome
 from .services.refunds import pro_rata_refund
@@ -39,7 +39,8 @@ def _upload_limits():
 def _reason_meta():
     """Reason requirements for the form's show/hide script."""
     return {
-        code: {"fields": list(r.required_fields), "documents": [doc_label(d) for d in r.required_documents]}
+        code: {"fields": list(r.required_fields), "documents": [doc_label(d) for d in r.required_documents],
+               "document_codes": list(r.required_documents)}
         for code, r in REASONS.items()
     }
 
@@ -147,7 +148,9 @@ def case_list(request):
 def _bind_create_forms(request):
     """Bind and validate the three create-form parts. Returns (forms, cover_or_None, error_or_None)."""
     cover_form = CoverChoiceForm(request.POST or None, prefix="cover")
-    doc_form = DocumentForm(request.POST or None, request.FILES or None, prefix="doc")
+    reason = REASONS.get(request.POST.get("case-reason_code", "")) if request.method == "POST" else None
+    default_type = reason.required_documents[0] if reason and len(reason.required_documents) == 1 else None
+    doc_form = DocumentForm(request.POST or None, request.FILES or None, prefix="doc", default_type=default_type)
     case_form = CaseForm(request.POST or None, prefix="case")  # effective date/time: locked to "now" (see CaseForm)
     forms_ = {"cover_form": cover_form, "case_form": case_form, "doc_form": doc_form}
     if request.method != "POST":
@@ -297,7 +300,9 @@ def case_detail(request, pk):
         "documents": case.documents.all(),
         "emails": emails,
         "events": case.events.select_related("actor"),
-        "doc_form": DocumentForm(prefix="doc", required=True),
+        # After confirmation the usual upload is the insurer's certificate / credit note.
+        "doc_form": DocumentForm(prefix="doc", required=True, initial=(
+            {"doc_type": DocType.CERTIFICATE, "source": "insurer"} if case.confirmed_at else None)),
         "preview_subject": preview_subject,
         "preview_body": preview_body,
         "can_close": case.status in (S.CONFIRMED, S.REJECTED, S.QUERY),
@@ -487,8 +492,13 @@ def _unmatched_inbox(request, email=None, form=None):
     """Two-panel inbox: the unmatched list, plus the selected email and its link form."""
     emails = (_unmatched_qs().select_related("suggested_case")
               .prefetch_related("documents").order_by("-received_at"))
+    same_sender = 0
+    if email is not None:
+        address = email.headers.get("_from_address", "")
+        same_sender = _unmatched_qs().filter(headers___from_address=address).count() if address else 0
     return render(request, "cancellations/unmatched_inbox.html", {
-        "emails": emails, "email": email, "form": form,
+        "emails": emails, "email": email, "form": form, "same_sender": same_sender,
+        "sender": email.headers.get("_from_address", "") if email else "",
         "documents": email.documents.all() if email else [],
         "mailboxes": MailboxState.objects.order_by("folder"),
     })
@@ -510,14 +520,42 @@ def unmatched_detail(request, email_id):
             messages.success(request, "Email dismissed.")
             return redirect("cancellations:unmatched_list")
         if form.is_valid():
+            case = form.cleaned_data["case"]
             try:
-                link_email(email, form.cleaned_data["case"], request.user, form.cleaned_data["sender_checked"])
+                link_email(email, case, request.user, form.cleaned_data["sender_checked"])
             except ValueError as exc:
                 messages.error(request, str(exc))
             else:
-                messages.success(request, f"Linked to {form.cleaned_data['case'].reference}.")
-                return redirect(form.cleaned_data["case"])
+                msg = f"Linked to {case.reference}."
+                if form.cleaned_data["trust_sender"]:
+                    address = sender_address(_as_msg(email))
+                    if trust_sender(case.cover.insurer, address, request.user, case):
+                        msg += f" Future emails from {address} will attach to {case.cover.insurer}'s cases automatically."
+                messages.success(request, msg + " Review the reply below.")
+                return redirect(f"{case.get_absolute_url()}#email-{email.pk}")
     return _unmatched_inbox(request, email, form)
+
+
+@require_POST
+@cancellations_role_required
+def unmatched_dismiss(request):
+    """Dismiss several unmatched emails at once: the ticked ones, or every one from a sender."""
+    emails = _unmatched_qs()
+    ids = [int(i) for i in request.POST.getlist("ids") if i.isdigit()]
+    sender = request.POST.get("sender", "").strip().lower()
+    if ids:
+        emails = emails.filter(pk__in=ids)
+    elif sender:
+        emails = emails.filter(headers___from_address=sender) if "@" in sender else emails.none()
+    else:
+        messages.error(request, "Tick the emails to dismiss first.")
+        return redirect("cancellations:unmatched_list")
+    count = 0
+    for email in emails:
+        dismiss_email(email, request.user)
+        count += 1
+    messages.success(request, f"Dismissed {count} email{'' if count == 1 else 's'}. They stay on record.")
+    return redirect("cancellations:unmatched_list")
 
 
 @cancellations_role_required

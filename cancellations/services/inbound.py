@@ -20,7 +20,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from ..models import CancellationCase, CaseEmail
+from ..models import CancellationCase, CaseEmail, split_addresses
 from ..reasons import DocType
 from .documents import save_bytes_document
 from .workflow import S, log_event, note_reply_received
@@ -389,6 +389,23 @@ def link_email(email, case, actor, sender_checked=False):
     log_event(case, "EMAIL_LINKED", actor, case.status, case.status, note, email)
     note_reply_received(case, email)
     return email
+
+
+def trust_sender(insurer, address, actor, case=None):
+    """Add `address` to the insurer's allowed reply addresses (a human decision, logged on the case).
+
+    Returns True if it was added. Replies from it then attach automatically, as long as the
+    provider's SPF/DMARC check passes too.
+    """
+    address = (address or "").strip().lower()
+    if not address or "@" not in address or insurer.is_known_sender(address):
+        return False
+    insurer.known_sender_addresses = ", ".join([*split_addresses(insurer.known_sender_addresses), address])
+    insurer.save(update_fields=["known_sender_addresses"])
+    if case is not None:
+        log_event(case, "SENDER_TRUSTED", actor, case.status, case.status,
+                  f"{address} added to {insurer}'s allowed reply addresses")
+    return True
 
 
 def dismiss_email(email, actor):

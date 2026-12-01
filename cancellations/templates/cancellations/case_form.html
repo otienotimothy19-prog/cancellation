@@ -181,6 +181,40 @@
   reason.addEventListener("change", updateReason);
   updateReason();
 
+  /* A cover that has not started yet is cancelled from its start date (the server does the same). */
+  const effDate = q("case-effective_date"), effTime = q("case-effective_time"), startDate = q("cover-start_date");
+  if (effDate && startDate && !effDate.closest("form").dataset.editing) {
+    const nowDate = effDate.value, nowTime = effTime ? effTime.value : "";
+    const help = effDate.closest(".field").querySelector(".help");
+    const nowHelp = help ? help.textContent : "";
+    function followStart() {
+      const usingExisting = existing && existing.value;
+      const future = !usingExisting && startDate.value && startDate.value > nowDate;
+      effDate.value = future ? startDate.value : nowDate;
+      if (effTime) effTime.value = future ? "00:00" : nowTime;
+      if (help) help.textContent = future ? "The cover has not started yet, so it is cancelled from its start date." : nowHelp;
+    }
+    startDate.addEventListener("change", followStart);
+    if (existing) existing.addEventListener("change", followStart);
+    followStart();
+  }
+
+  /* Document type follows the reason's one required document, unless chosen by hand. */
+  const docType = q("doc-doc_type"), docFile = q("doc-file");
+  let docTypeAuto = docType && !docType.value;
+  function autoDocType() {
+    if (!docType || !docTypeAuto) return;
+    const m = meta[reason.value] || {document_codes: []};
+    const code = m.document_codes.length === 1 ? m.document_codes[0] : "";
+    if (code && docType.querySelector(`option[value='${code}']`)) docType.value = code;
+  }
+  if (docType) {
+    docType.addEventListener("change", () => { docTypeAuto = !docType.value; });
+    reason.addEventListener("change", autoDocType);
+    if (docFile) docFile.addEventListener("change", autoDocType);
+    autoDocType();
+  }
+
   function updateCover() {
     if (!existing) return;
     const using = !!existing.value;

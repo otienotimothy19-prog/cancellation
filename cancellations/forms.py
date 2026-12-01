@@ -1,3 +1,5 @@
+import datetime as dt
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -94,15 +96,21 @@ class CaseForm(forms.ModelForm):
         # and a draft keeps the values it was created with. Anything the browser posts for them is ignored.
         if not self.instance.pk:
             now = timezone.localtime()
-            self.initial["effective_date"] = now.date()
-            self.initial["effective_time"] = now.time().replace(second=0, microsecond=0)
+            date, time = now.date(), now.time().replace(second=0, microsecond=0)
+            if self.cover is not None and self.cover.has_cover_period and date < self.cover.start_date:
+                # The cover has not started yet: cancel it from its start (a full refund).
+                date, time = self.cover.start_date, dt.time(0, 0)
+            self.initial["effective_date"] = date
+            self.initial["effective_time"] = time
         for name in self.LOCKED:
             self.fields[name].disabled = True
 
     def clean_effective_date(self):
         value = self.cleaned_data.get("effective_date")
         cover = self.cover
-        if value and cover and cover.has_cover_period and not (cover.start_date <= value <= cover.end_date):
+        if value and cover and cover.has_cover_period and value > cover.end_date:
+            raise ValidationError(f"This cover ended on {cover.end_date:%d %b %Y}: there is nothing left to cancel.")
+        if value and cover and cover.has_cover_period and value < cover.start_date:
             raise ValidationError(
                 f"Effective date must fall within the cover period ({cover.start_date:%d %b %Y} – {cover.end_date:%d %b %Y})."
             )
@@ -116,13 +124,16 @@ class DocumentForm(forms.Form):
                                initial="client", required=False)
     file = forms.FileField(required=False)
 
-    def __init__(self, *args, required=False, **kwargs):
+    def __init__(self, *args, required=False, default_type=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.required = required
+        self.default_type = default_type  # e.g. the one document the cancellation reason requires
 
     def clean(self):
         data = super().clean()
         if data.get("file"):
+            if not data.get("doc_type") and self.default_type:
+                data["doc_type"] = self.default_type
             if not data.get("doc_type"):
                 self.add_error("doc_type", "Choose the document type.")
         elif self.required:
@@ -215,6 +226,9 @@ class LinkEmailForm(forms.Form):
     )
     sender_checked = forms.BooleanField(
         required=False, label="I have checked that this sender genuinely represents the insurer",
+    )
+    trust_sender = forms.BooleanField(
+        required=False, label="Also accept future emails from this address for the insurer",
     )
 
     def __init__(self, *args, **kwargs):

@@ -76,7 +76,7 @@ class CreateAndSendFlowTests(TestCase):
     def test_effective_date_outside_cover_rejected(self):
         r = self.post_create(**{"cover-start_date": "2020-01-01", "cover-end_date": "2020-12-31"})  # today is outside it
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, "within the cover period")
+        self.assertContains(r, "nothing left to cancel")
         self.assertFalse(CancellationCase.objects.exists())
 
     def test_second_open_case_for_same_cover_rejected(self):
@@ -153,7 +153,7 @@ class ReplyPagesTests(TestCase):
         url = reverse("cancellations:unmatched_detail", args=[stray.pk])
         self.assertContains(self.client.get(url), "Link to a case")
         r = self.client.post(url, {"case": self.case.pk})
-        self.assertRedirects(r, self.case.get_absolute_url())
+        self.assertRedirects(r, f"{self.case.get_absolute_url()}#email-{stray.pk}")  # straight to the reply
         stray.refresh_from_db()
         self.assertEqual(stray.case, self.case)
 

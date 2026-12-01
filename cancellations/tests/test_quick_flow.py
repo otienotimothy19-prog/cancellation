@@ -86,7 +86,7 @@ class SaveAndSendTests(TestCase):
         self.assertIn("Select a valid choice", joined)  # case section, reported in the same pass
         # The locked effective date (today) is still checked against the cover period.
         res = self.preview(**{"cover-start_date": "2020-01-01", "cover-end_date": "2020-12-31"})
-        self.assertIn("within the cover period", " ".join(res["problems"]))
+        self.assertIn("nothing left to cancel", " ".join(res["problems"]))
 
     def test_preview_requires_role(self):
         self.client.force_login(make_user("norole", role=False))

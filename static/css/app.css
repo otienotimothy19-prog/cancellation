@@ -513,3 +513,11 @@ dialog.modal::backdrop { background: rgba(16, 29, 58, .45); }
   border: 0; background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer; }
 .password-toggle:hover { color: var(--ink); background: var(--neutral-50); }
 .password-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* Unmatched inbox: tick boxes and the quick link */
+.bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: #fbfcfe; }
+.inbox-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
+.inbox-row .inbox-item { flex: 1; min-width: 0; border-bottom: 0; }
+.inbox-row__pick { display: flex; align-items: flex-start; padding: 16px 0 0 14px; cursor: pointer; }
+.inbox-row__pick input { width: 16px; height: 16px; accent-color: var(--blue); }
+.quick-link { background: #fffaf0; }

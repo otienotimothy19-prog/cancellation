@@ -25,9 +25,17 @@
     <section class="card">
       <div class="card__head"><h2>{% icon "inbox" %}Emails</h2><span class="count-pill{% if emails %} is-hot{% endif %}">{{ emails|length }}</span></div>
       {% if emails %}
+      <form method="post" action="{% url 'cancellations:unmatched_dismiss' %}" id="bulk-form">{% csrf_token %}
+      <div class="bulk-bar">
+        <label class="check"><input type="checkbox" id="pick-all"><span>Select all</span></label>
+        <button class="btn btn-secondary btn-sm" id="bulk-dismiss" disabled
+                data-confirm-click="Dismiss the selected emails as unrelated? They leave the inbox but stay on record." data-confirm-title="Dismiss emails" data-confirm-ok="Dismiss" data-confirm-danger>{% icon "x-circle" 14 %}<span data-label>Dismiss selected</span></button>
+      </div>
       <div class="inbox__list" role="list">
         {% for e in emails %}
-          <a role="listitem" class="inbox-item{% if email and e.pk == email.pk %} is-selected{% endif %}" href="{% url 'cancellations:unmatched_detail' e.pk %}"
+          <div class="inbox-row" role="listitem">
+          <label class="inbox-row__pick"><span class="sr-only">Select email from {{ e.from_email }}</span><input type="checkbox" name="ids" value="{{ e.pk }}" class="pick"></label>
+          <a class="inbox-item{% if email and e.pk == email.pk %} is-selected{% endif %}" href="{% url 'cancellations:unmatched_detail' e.pk %}"
              {% if email and e.pk == email.pk %}aria-current="true"{% endif %}>
             <div class="inbox-item__top">
               <span class="inbox-item__from">{{ e.from_email }}</span>
@@ -40,8 +48,10 @@
               {% if e.documents.all %}<span class="badge badge--outline badge--plain">{% icon "paperclip" 12 %}{{ e.documents.all|length }}</span>{% endif %}
             </div>
           </a>
+          </div>
         {% endfor %}
       </div>
+      </form>
       {% else %}
         {% include "components/empty_state.html" with icon="check-circle" title="Inbox is empty" text="Every insurer reply has been matched to its case." %}
       {% endif %}
@@ -74,13 +84,22 @@
         {% endif %}
       </div>
 
+      {% if email.suggested_case %}
+      <form method="post" class="card__foot quick-link">{% csrf_token %}
+        <input type="hidden" name="case" value="{{ email.suggested_case.pk }}">
+        <input type="hidden" name="sender_checked" value="on">
+        <div class="alert alert--warning" style="margin-bottom:12px">{% icon "alert-triangle" %}
+          <div>This looks like a reply on <strong>{{ email.suggested_case.reference }}</strong> ({{ email.suggested_case.cover.client_name }}, {{ email.suggested_case.cover.insurer }}). It was held back because of the sender (see <em>Why unmatched</em>). Check the sender, then link it.</div></div>
+        <label class="check">{{ form.trust_sender }}<span>Also accept future emails from <strong>{{ sender|default:email.from_email }}</strong> for {{ email.suggested_case.cover.insurer }}<br><span class="help">Next time a reply from this address attaches to its case by itself.</span></span></label>
+        <div class="btn-row" style="margin-top:14px;justify-content:flex-end">
+          <button class="btn btn-primary" data-busy-label="Linking…">{% icon "link" 16 %}<span data-label>Sender checked — link to {{ email.suggested_case.reference }}</span></button>
+        </div>
+      </form>
+      {% endif %}
+
       <form method="post" class="card__foot" style="background:#fff">
         {% csrf_token %}
-        <h3 style="display:flex;gap:8px;align-items:center;margin-bottom:12px">{% icon "link" 16 %}Link to a case</h3>
-        {% if email.suggested_case %}
-          <div class="alert alert--warning" style="margin-bottom:12px">{% icon "alert-triangle" %}
-            <div>This looks like <strong>{{ email.suggested_case.reference }}</strong>, but it was not attached automatically: {{ email.match_note }}</div></div>
-        {% endif %}
+        <h3 style="display:flex;gap:8px;align-items:center;margin-bottom:12px">{% icon "link" 16 %}{% if email.suggested_case %}Or link to another case{% else %}Link to a case{% endif %}</h3>
         {% if form.non_field_errors %}<ul class="errorlist nonfield">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
         <div class="field case-picker{% if form.case.errors %} has-error{% endif %}">
           <label for="case-search">Find the case</label>
@@ -90,13 +109,23 @@
           {{ form.case.errors }}
         </div>
         <label class="check" style="margin-top:14px">{{ form.sender_checked }}<span>{{ form.sender_checked.label }}<br><span class="help">Required when the sender is not one of the insurer's known addresses.</span></span></label>
+        {% if not email.suggested_case %}<label class="check" style="margin-top:10px">{{ form.trust_sender }}<span>{{ form.trust_sender.label }}</span></label>{% endif %}
         <div class="btn-row" style="margin-top:16px;justify-content:flex-end">
+          {% if same_sender > 1 %}
+          <button class="btn btn-ghost" form="sender-dismiss"
+                  data-confirm-click="Dismiss all {{ same_sender }} unmatched emails from {{ sender }}? They leave the inbox but stay on record." data-confirm-title="Dismiss emails" data-confirm-ok="Dismiss all" data-confirm-danger>{% icon "x-circle" 16 %}Dismiss all {{ same_sender }} from this sender</button>
+          {% endif %}
           <button class="btn btn-ghost" name="dismiss" value="1" formnovalidate
                   data-confirm-click="Dismiss this email as unrelated? It will leave the inbox but stays on record." data-confirm-title="Dismiss email" data-confirm-ok="Dismiss" data-confirm-danger>{% icon "x-circle" 16 %}Dismiss as unrelated</button>
           <button class="btn btn-primary" data-busy-label="Linking…">{% icon "link" 16 %}<span data-label>Link email</span></button>
         </div>
       </form>
     </section>
+    {% if same_sender > 1 %}
+    <form method="post" action="{% url 'cancellations:unmatched_dismiss' %}" id="sender-dismiss" hidden>{% csrf_token %}
+      <input type="hidden" name="sender" value="{{ sender }}">
+    </form>
+    {% endif %}
     {% else %}
     <section class="card">
       {% if emails %}
@@ -111,6 +140,21 @@
 {% endblock %}
 {% block scripts %}
 <script>
+(function () {
+  const all = document.getElementById("pick-all"), btn = document.getElementById("bulk-dismiss");
+  if (!all || !btn) return;
+  const picks = () => Array.from(document.querySelectorAll("input.pick"));
+  function update() {
+    const n = picks().filter(p => p.checked).length;
+    btn.disabled = !n;
+    btn.querySelector("[data-label]").textContent = n ? `Dismiss ${n} selected` : "Dismiss selected";
+    all.checked = n > 0 && n === picks().length;
+    all.indeterminate = n > 0 && n < picks().length;
+  }
+  all.addEventListener("change", () => { picks().forEach(p => p.checked = all.checked); update(); });
+  document.getElementById("bulk-form").addEventListener("change", e => { if (e.target.classList.contains("pick")) update(); });
+  update();
+})();
 (function () {
   const search = document.getElementById("case-search");
   const select = document.querySelector("select.case-select");

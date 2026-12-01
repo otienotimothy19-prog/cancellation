@@ -17,25 +17,47 @@ class Command(BaseCommand):
             "and check confirmed cases against the Production Portal every PORTAL_CHECK_INTERVAL s.")
 
     def handle(self, **options):
-        last_sla = last_portal = 0.0
         self.stdout.write("Worker started")
+        last = {"sla": 0.0, "portal": 0.0}
         while True:
             close_old_connections()
-            try:
-                if settings.EMAIL_PROVIDER == "zoho":
-                    r = poll()
-                    if r.fetched or r.error:
-                        logger.info("Mailbox: fetched=%s new=%s error=%s", r.fetched, r.created, r.error or "-")
-                if time.monotonic() - last_sla >= settings.SLA_CHECK_INTERVAL:
-                    s = check_sla()
-                    last_sla = time.monotonic()
-                    if s.reminded or s.flagged_stale:
-                        logger.info("SLA: reminded=%s stale=%s", s.reminded, s.flagged_stale)
-                if portal.enabled() and time.monotonic() - last_portal >= settings.PORTAL_CHECK_INTERVAL:
-                    c = portal.check_due()
-                    last_portal = time.monotonic()
-                    if c:
-                        logger.info("Production Portal check: %s", c)
-            except Exception:
-                logger.exception("Worker iteration failed; retrying next cycle")
+            self.run_once(last)
             time.sleep(settings.MAIL_POLL_INTERVAL)
+
+    def run_once(self, last, now=None):
+        """One pass. Each job has its own error handling, so one failing job (say, the mail server
+        refusing a reminder) never stops the others, and a failing job waits for its own interval."""
+        now = time.monotonic() if now is None else now
+        if settings.EMAIL_PROVIDER == "zoho":
+            self._job("Mailbox poll", self._poll)
+        if now - last["sla"] >= settings.SLA_CHECK_INTERVAL:
+            last["sla"] = now
+            self._job("SLA check", self._sla)
+        if portal.enabled() and now - last["portal"] >= settings.PORTAL_CHECK_INTERVAL:
+            last["portal"] = now
+            self._job("Production Portal check", self._portal)
+
+    @staticmethod
+    def _job(name, fn):
+        try:
+            fn()
+        except Exception:
+            logger.exception("%s failed; trying again next time", name)
+
+    @staticmethod
+    def _poll():
+        r = poll()
+        if r.fetched or r.error:
+            logger.info("Mailbox: fetched=%s new=%s error=%s", r.fetched, r.created, r.error or "-")
+
+    @staticmethod
+    def _sla():
+        s = check_sla()
+        if s.reminded or s.flagged_stale:
+            logger.info("SLA: reminded=%s stale=%s", s.reminded, s.flagged_stale)
+
+    @staticmethod
+    def _portal():
+        c = portal.check_due()
+        if c:
+            logger.info("Production Portal check: %s", c)
