@@ -283,3 +283,8 @@ PORTAL_CHECK_DAYS = int(env("PORTAL_CHECK_DAYS", "60"))  # stop checking this ma
 CANCELLATIONS_SSO_SECRET = env("CANCELLATIONS_SSO_SECRET", "") or ""
 PORTAL_SSO_ENABLED = len(CANCELLATIONS_SSO_SECRET) >= 32
 PORTAL_SSO_LOGIN_URL = f"{PRODUCTION_PORTAL_URL}/open/cancellations" if PORTAL_SSO_ENABLED and PRODUCTION_PORTAL_URL else ""
+
+# Automation (services/automation.py, services/sla.py)
+AUTO_CONFIRM_REPLIES = env_bool("AUTO_CONFIRM_REPLIES", True)  # clear, verified "done" replies confirm the case
+AUTO_CONFIRM_UNDO_DAYS = int(env("AUTO_CONFIRM_UNDO_DAYS", "7"))  # an automatic confirmation can be undone this long
+CHASE_INSURER = env_bool("CHASE_INSURER", True)  # remind the insurer once when the reply time runs out

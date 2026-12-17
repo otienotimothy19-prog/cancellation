@@ -116,6 +116,26 @@
       {% include "components/empty_state.html" with icon="file-text" title="No drafts" text="Drafts you save will wait here until sent." compact=True %}
     {% endif %}
   </section>
+
+  {% if auto_confirmed %}
+  <section class="card">
+    <div class="card__head">
+      <h2>{% icon "check-circle" %}Confirmed automatically</h2>
+      <span class="count-pill">{{ auto_confirmed|length }}</span>
+    </div>
+    <ul class="list">
+      {% for c in auto_confirmed %}
+      <li><a class="list-item" href="{{ c.get_absolute_url }}">
+        <div class="grow">
+          <div class="title"><span class="ref">{{ c.reference }}</span><span class="muted small">{{ c.cover.client_name }}</span></div>
+          <div class="sub">{{ c.cover.number }} · {{ c.cover.insurer }} · {{ c.auto_confirmed_at|date:"d M H:i" }} · glance at the reply; undo if wrong</div>
+        </div>
+        {% icon "chevron-right" 18 class="chev" %}
+      </a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </div>
 
 <section class="card">

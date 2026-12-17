@@ -15,6 +15,7 @@ urlpatterns = [
     path("cases/<int:pk>/edit/", views.case_edit, name="case_edit"),
     path("cases/<int:pk>/send/", views.case_send, name="case_send"),
     path("cases/<int:pk>/close/", views.case_close, name="case_close"),
+    path("cases/<int:pk>/undo-auto-confirm/", views.case_undo_auto_confirm, name="case_undo_auto_confirm"),
     path("cases/<int:pk>/portal-check/", views.case_portal_check, name="case_portal_check"),
     path("cases/<int:pk>/portal-certificate/", views.case_portal_certificate, name="case_portal_certificate"),
     path("cases/<int:pk>/follow-up/", views.case_follow_up, name="case_follow_up"),

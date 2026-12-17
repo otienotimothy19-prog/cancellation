@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class SlaResult:
+    chased: list = field(default_factory=list)  # insurer reminded (case references)
     reminded: list = field(default_factory=list)  # case references
     flagged_stale: list = field(default_factory=list)
     no_recipient: list = field(default_factory=list)
@@ -53,6 +54,11 @@ def check_sla(now=None):
     for case in awaiting_reply():
         if now < case.sla_due_at:
             continue
+        if settings.CHASE_INSURER and case.insurer_chased_at is None:
+            try:
+                _chase_insurer(case, now, result)
+            except Exception:  # the claim rolled back: tried again next time
+                logger.exception("Could not remind the insurer for %s", case.reference)
         if case.sla_reminder_sent_at is None:
             to = recipient_for(case)
             if to:
@@ -68,6 +74,52 @@ def check_sla(now=None):
         logger.warning("SLA reminder has no recipient (set the user's email or SLA_ALERT_EMAIL): %s",
                        ", ".join(result.no_recipient))
     return result
+
+
+def _chase_insurer(case, now, result):
+    """Remind the insurer once, on the request's email thread. The claim and the email go together."""
+    from email.utils import make_msgid
+
+    with transaction.atomic():
+        if not CancellationCase.objects.filter(pk=case.pk, status=S.SENT, insurer_chased_at__isnull=True).update(
+                insurer_chased_at=now):
+            return
+        insurer = case.cover.insurer
+        last = (case.emails.filter(direction=CaseEmail.Direction.OUTBOUND,
+                                   classification__in=[CaseEmail.Classification.REQUEST, CaseEmail.Classification.FOLLOW_UP])
+                .order_by("-received_at").first())
+        subject = f"Reminder: {last.subject}" if last else f"Reminder: cancellation request {case.reference}"
+        if case.reference.lower() not in subject.lower():
+            subject += f" [{case.reference}]"
+        sent = timezone.localtime(case.last_sent_at)
+        body = (
+            f"Dear {insurer.name} Cancellations Team,\n\n"
+            f"We have not yet received a reply to our cancellation request {case.reference} "
+            f"({case.cover.number_label.lower()}, {case.cover.client_name}) sent on {sent:%d %B %Y at %H:%M}.\n\n"
+            "Please confirm the cancellation, the effective date and any refund of unearned premium, or let us "
+            f"know if you need anything further. Kindly keep the reference {case.reference} in the subject.\n\n"
+            "Kind regards,\nIMOTH Cancellations\n"
+        )
+        thread = [e.message_id for e in case.emails.order_by("received_at") if e.message_id.startswith("<")]
+        message_id = make_msgid(idstring=case.plus_token, domain=settings.MAIL_DOMAIN)
+        headers = {"Message-ID": message_id, "X-IMOTH-Reference": case.reference}
+        if last and last.message_id.startswith("<"):
+            headers["In-Reply-To"] = last.message_id
+        if thread:
+            headers["References"] = " ".join(thread[-10:])
+        email = CaseEmail.objects.create(
+            case=case, direction=CaseEmail.Direction.OUTBOUND, message_id=message_id,
+            in_reply_to=headers.get("In-Reply-To", ""), references=headers.get("References", ""),
+            from_email=settings.DEFAULT_FROM_EMAIL, to_emails=insurer.cancellation_email,
+            cc_emails=", ".join(insurer.cc_addresses), subject=subject, body=body,
+            classification=CaseEmail.Classification.CHASE, sender_verified=True,
+        )
+        log_event(case, "INSURER_CHASED", None, case.status, case.status,
+                  f"No reply within {insurer.sla_hours} h; reminder emailed to {insurer.cancellation_email}", email)
+        EmailMessage(subject=subject, body=body, from_email=settings.DEFAULT_FROM_EMAIL,
+                     to=[insurer.cancellation_email], cc=insurer.cc_addresses, reply_to=[case.reply_to_address],
+                     headers=headers).send(fail_silently=False)  # last: a failure rolls everything back
+    result.chased.append(case.reference)
 
 
 @transaction.atomic
@@ -101,7 +153,8 @@ def _send_reminder(to, cases, now, result):
         body = (
             f"The insurer has not replied to {n} cancellation request{'s' if n != 1 else ''} within the SLA:\n\n"
             + "\n".join(lines)
-            + "\n\nPlease chase the insurer, or check the Unmatched inbox in case the reply arrived but was not "
+            + ("\n\nThe insurer has been reminded automatically. " if settings.CHASE_INSURER else "\n\nPlease chase the insurer. ")
+            + "Check the Unmatched inbox in case the reply arrived but was not "
             f"matched. Unanswered cases will be flagged STALE in {stale_in} hour{'s' if stale_in != 1 else ''}.\n"
         )
         EmailMessage(

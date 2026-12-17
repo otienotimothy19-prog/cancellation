@@ -57,10 +57,11 @@ def transition(case, to_status, actor, action=None, note="", email=None):
         locked.last_sent_at = now  # restarts the SLA clock
         locked.sla_reminder_sent_at = None
         locked.is_stale, locked.stale_at = False, None
-        update_fields += ["sent_at", "last_sent_at", "sla_reminder_sent_at", "is_stale", "stale_at"]
+        locked.insurer_chased_at = None
+        update_fields += ["sent_at", "last_sent_at", "sla_reminder_sent_at", "is_stale", "stale_at", "insurer_chased_at"]
     locked.save(update_fields=update_fields)
     log_event(locked, action or to_status, actor, from_status, to_status, note, email)
-    for name in ("status", "sent_at", "last_sent_at", "sla_reminder_sent_at", "is_stale", "stale_at"):
+    for name in ("status", "sent_at", "last_sent_at", "sla_reminder_sent_at", "is_stale", "stale_at", "insurer_chased_at"):
         setattr(case, name, getattr(locked, name))  # keep the caller's object in sync
     return locked
 

@@ -364,6 +364,14 @@ def ingest(msg: InboundEmail):
     except IntegrityError:
         # A concurrent delivery of the same message won the race.
         return CaseEmail.objects.get(message_id=message_id), False
+    if case:
+        try:
+            from .automation import auto_confirm
+
+            if auto_confirm(email):
+                email.refresh_from_db()
+        except Exception:  # never lose a stored email over automation; a person reviews it instead
+            logger.exception("Automatic confirmation failed for email %s", email.pk)
     return email, True
 
 

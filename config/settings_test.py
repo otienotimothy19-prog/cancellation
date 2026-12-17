@@ -22,3 +22,7 @@ STORAGES = {
 
 INBOUND_AUTHSERV_ID = "mx.provider.test"
 EXPORT_API_TOKENS = ["test-token-commission"]
+
+# Automation is off in tests unless a test switches it on, so each test states what it expects.
+AUTO_CONFIRM_REPLIES = False
+CHASE_INSURER = False

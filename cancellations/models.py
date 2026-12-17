@@ -175,6 +175,10 @@ class CancellationCase(models.Model):
     # Recorded when the insurer's confirmation is accepted (Phase 2)
     confirmed_effective_date = models.DateField(null=True, blank=True, editable=False)
     confirmed_at = models.DateTimeField(null=True, blank=True, editable=False, db_index=True)
+    # Set when a clear, verified insurer reply confirmed the case without a person (services/automation.py).
+    auto_confirmed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # When the insurer was reminded automatically for the current request (cleared when it is sent again).
+    insurer_chased_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     # SLA tracking
     sla_reminder_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -260,6 +264,7 @@ class CaseEmail(models.Model):
     class Classification(models.TextChoices):
         REQUEST = "REQUEST", "Cancellation request (sent)"
         FOLLOW_UP = "FOLLOW_UP", "Follow-up to insurer (sent)"
+        CHASE = "CHASE", "Reminder to insurer (sent)"
         UNREVIEWED = "UNREVIEWED", "Not reviewed yet"
         CONFIRMATION = "CONFIRMATION", "Confirmation"
         REJECTION = "REJECTION", "Rejection"

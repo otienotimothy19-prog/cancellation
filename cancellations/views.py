@@ -111,6 +111,9 @@ def dashboard(request):
         "stale_cases": cases.filter(is_stale=True, status=S.SENT).order_by("sent_at")[:8],
         "follow_up": follow_up[:8],
         "follow_up_count": follow_up.count(),
+        "auto_confirmed": cases.filter(
+            auto_confirmed_at__gte=timezone.now() - timezone.timedelta(days=settings.AUTO_CONFIRM_UNDO_DAYS),
+            status=S.CLOSED).order_by("-auto_confirmed_at")[:8],
         "drafts": cases.filter(status=S.DRAFT).order_by("-created_at")[:8],
         "drafts_count": cases.filter(status=S.DRAFT).count(),
         "recent_confirmed": confirmed_month.order_by("-confirmed_at")[:10],
@@ -208,8 +211,13 @@ def case_create(request):
         else:
             messages.success(request, f"{case.reference} sent to {cover.insurer.cancellation_email}.")
         return redirect(case)
+    from .sso_views import new_case_params
+
+    # Opened from "Request cancellation" on a portal record: the form finds and fills that cover itself.
+    auto = new_case_params(request.GET.get("portal_ref"), request.GET.get("cert")) if request.method == "GET" else {}
     return render(request, "cancellations/case_form.html", {
         **forms_, "reason_meta": _reason_meta(), "creating": True, **_upload_limits(),
+        "auto_ref": auto.get("portal_ref", ""), "auto_cert": auto.get("cert", ""),
         "effective_help": "Set automatically to the date and time the request is saved.",
         "portal_enabled": portal.enabled(), "portal_search_by": portal.SEARCH_BY,
     })
@@ -341,6 +349,8 @@ def case_detail(request, pk):
         "preview_body": preview_body,
         "can_close": case.status in (S.CONFIRMED, S.REJECTED, S.QUERY),
         "portal_enabled": portal.enabled(),
+        "can_undo_auto": _can_undo(case),
+        "undo_days": settings.AUTO_CONFIRM_UNDO_DAYS,
         "can_fetch_certificate": bool(portal.enabled() and case.cover.portal_ref
                                       and not case.documents.filter(type=DocType.PORTAL_CERTIFICATE).exists()),
         "progress": _progress(case),
@@ -351,6 +361,12 @@ def case_detail(request, pk):
             if case.effective_date and case.cover.can_calculate_refund else None
         ),
     })
+
+
+def _can_undo(case):
+    from .services.automation import can_undo
+
+    return can_undo(case)
 
 
 def _progress(case):
@@ -528,6 +544,22 @@ def case_portal_certificate(request, pk):
 
 @require_POST
 @cancellations_role_required
+def case_undo_auto_confirm(request, pk):
+    from .services.automation import undo_auto_confirm
+
+    case = get_object_or_404(CancellationCase, pk=pk)
+    try:
+        undo_auto_confirm(case, request.user)
+    except TransitionError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"Automatic confirmation undone; {case.reference} is waiting for the insurer again. "
+                                  "Review the reply below.")
+    return redirect(case)
+
+
+@require_POST
+@cancellations_role_required
 def case_close(request, pk):
     case = get_object_or_404(CancellationCase, pk=pk)
     try:
@@ -685,6 +717,12 @@ def _connections():
          "ok": bool(settings.PORTAL_SSO_LOGIN_URL), "value": host(settings.PRODUCTION_PORTAL_URL),
          "detail": "Staff open Cancellations from the portal sidebar without a second password",
          "off": "Set CANCELLATIONS_SSO_SECRET (the same value as the portal's) and PRODUCTION_PORTAL_URL."},
+        {"name": "Automatic confirmation", "icon": "check-circle", "ok": settings.AUTO_CONFIRM_REPLIES, "value": "",
+         "detail": f"Clear “done / cancelled” replies from a verified insurer address close the case; undo within "
+                   f"{settings.AUTO_CONFIRM_UNDO_DAYS} days", "off": "AUTO_CONFIRM_REPLIES is off: every reply waits for a person."},
+        {"name": "Chasing insurers", "icon": "send", "ok": settings.CHASE_INSURER, "value": "",
+         "detail": "One reminder to the insurer, on the same thread, when the reply time runs out",
+         "off": "CHASE_INSURER is off: only staff are reminded."},
         {"name": "Overdue reply alerts", "icon": "clock", "ok": bool(settings.SLA_ALERT_EMAIL),
          "value": settings.SLA_ALERT_EMAIL, "detail": "Daily list of insurers that have not replied in time",
          "off": "SLA_ALERT_EMAIL is not set."},

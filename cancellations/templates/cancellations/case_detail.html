@@ -29,6 +29,17 @@
   </div>
 </div>
 
+{% if can_undo_auto %}
+<div class="alert alert--info" style="margin-bottom:16px">{% icon "info" %}
+  <div class="grow"><strong>Confirmed automatically</strong> on {{ case.auto_confirmed_at|date:"d M Y H:i" }} from the insurer's reply below.
+    If that reply did not really confirm the cancellation, undo it (possible until {{ case.auto_confirmed_at|add_days:undo_days|date:"d M Y" }}).</div>
+  <form method="post" action="{% url 'cancellations:case_undo_auto_confirm' case.pk %}"
+        data-confirm="Undo the automatic confirmation of {{ case.reference }}? The cover becomes active again and the reply goes back to review." data-confirm-title="Undo confirmation" data-confirm-ok="Undo">{% csrf_token %}
+    <button class="btn btn-secondary btn-sm">{% icon "arrow-left" 14 %}Undo</button>
+  </form>
+</div>
+{% endif %}
+
 {% if blockers %}
 <div class="alert alert--error" style="margin-bottom:16px">{% icon "alert-triangle" %}
   <div><strong>Cannot send yet</strong><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>
@@ -101,13 +112,13 @@
               <div class="email__meta">
                 <div class="email__subject">{{ e.subject|default:"(no subject)" }}</div>
                 <div class="email__from">
-                  {% if e.direction == "OUT" %}{% if e.classification == "FOLLOW_UP" %}Follow-up sent{% else %}Sent{% endif %} to {{ e.to_emails }}{% else %}From {{ e.from_email }}{% endif %}
+                  {% if e.direction == "OUT" %}{% if e.classification == "FOLLOW_UP" %}Follow-up sent{% elif e.classification == "CHASE" %}Reminder sent{% else %}Sent{% endif %} to {{ e.to_emails }}{% else %}From {{ e.from_email }}{% endif %}
                   · {{ e.received_at|date:"d M Y H:i" }}
                 </div>
               </div>
               <div class="email__badges">
                 {% if e.classification == "UNREVIEWED" %}<span class="badge badge--warning">Needs review</span>
-                {% elif e.classification == "CONFIRMATION" %}<span class="badge badge--success">Confirmation</span>
+                {% elif e.classification == "CONFIRMATION" %}<span class="badge badge--success">Confirmation</span>{% if not e.reviewed_by and case.auto_confirmed_at %} <span class="badge badge--info badge--plain">automatic</span>{% endif %}
                 {% elif e.classification == "REJECTION" %}<span class="badge badge--danger">Rejection</span>
                 {% elif e.classification == "QUERY" %}<span class="badge badge--warning">Query</span>
                 {% else %}<span class="badge badge--neutral">{{ e.get_classification_display }}</span>{% endif %}

@@ -113,3 +113,14 @@ def ago(value):
     from django.utils.timesince import timesince
 
     return f"{timesince(value, depth=1)} ago"
+
+
+@register.filter
+def add_days(value, days):
+    """A datetime plus `days` days (for "undo until …")."""
+    from datetime import timedelta
+
+    try:
+        return value + timedelta(days=int(days))
+    except (TypeError, ValueError):
+        return value

@@ -35,13 +35,36 @@ def portal_sign_in(request):
             "problem": f"{user.email} does not have access to Cancellations yet. "
                        "Ask an administrator to add you to the cancellations group.",
         }, status=403)
+    target = _landing(claims)
     if request.user.is_authenticated and request.user.pk == user.pk:
         # Already signed in as this person: keep the session, so open tabs keep working.
-        return redirect("cancellations:dashboard")
+        return redirect(target)
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     logger.info("Signed in from the Production Portal: %s", user.email)
     messages.success(request, "Signed in from the Production Portal.")
-    return redirect("cancellations:dashboard")
+    return redirect(target)
+
+
+def _landing(claims):
+    """Where a portal sign-in lands: New Cancellation for a "Request cancellation", else the dashboard."""
+    from urllib.parse import urlencode
+
+    new_case = claims.get("new_case")
+    if isinstance(new_case, dict):
+        params = new_case_params(new_case.get("ref"), new_case.get("cert"))
+        if params:
+            return f"{reverse('cancellations:case_create')}?{urlencode(params)}"
+    return reverse("cancellations:dashboard")
+
+
+def new_case_params(ref, cert):
+    """Validated ?portal_ref=&cert= for opening New Cancellation on a portal record, or {}."""
+    import re
+
+    ref, cert = str(ref or "").strip(), str(cert or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", ref):
+        return {}
+    return {"portal_ref": ref, "cert": cert if re.fullmatch(r"[A-Za-z0-9 /._-]{3,60}", cert) else ""}
 
 
 def csrf_failure(request, reason=""):
