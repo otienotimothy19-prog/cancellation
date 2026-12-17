@@ -45,7 +45,7 @@ REASONS = {
         Reason("NON_PAYMENT", "Non-payment of premium", required_fields=("outstanding_amount", "notice_date")),
         Reason("ASSET_DISPOSED", "Asset sold / disposed", required_documents=(DocType.PROOF_OF_SALE,)),
         Reason("REPLACED", "Replaced by a new policy", required_fields=("new_policy_number",)),
-        Reason("MISREPRESENTATION", "Misrepresentation", required_documents=(DocType.EVIDENCE,)),
+        Reason("MISREPRESENTATION", "Misrepresentation"),  # evidence optional: attach it when there is some
         Reason("DUPLICATE", "Duplicate cover", required_fields=("original_cover_reference",)),
         Reason("INSURER_INITIATED", "Insurer initiated", required_documents=(DocType.INSURER_NOTICE,)),
     ]

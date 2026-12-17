@@ -45,12 +45,19 @@ class SendBlockingTests(TestCase):
         self.assertBlocked(case, "Proof of sale")
 
     def test_each_reason_document_requirement(self):
-        for code, doc in [("ASSET_DISPOSED", "Proof of sale"), ("MISREPRESENTATION", "Evidence"),
+        for code, doc in [("ASSET_DISPOSED", "Proof of sale"),
                           ("INSURER_INITIATED", "Insurer's notice"), ("CLIENT_REQUEST", "Signed client request")]:
             with self.subTest(code=code):
                 case = make_case(self.user, cover=make_cover(policy_number=f"P-{code}", insurer=make_insurer(code)),
                                  reason_code=code)
                 self.assertTrue(any(doc in p for p in send_blockers(case)))
+
+    def test_misrepresentation_evidence_is_optional(self):
+        case = make_case(self.user, cover=make_cover(policy_number="P-MIS", insurer=make_insurer("Mis")),
+                         reason_code="MISREPRESENTATION")
+        self.assertEqual(send_blockers(case), [])
+        attach(case, self.user, DocType.EVIDENCE)  # still attachable, and sent with the request
+        self.assertEqual(send_blockers(case), [])
 
     def test_reason_specific_fields(self):
         cases = [
