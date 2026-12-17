@@ -221,6 +221,29 @@ def portal_search(request):
 
 @require_POST
 @cancellations_role_required
+def insurer_quick_add(request):
+    """JSON: add an insurer the Production Portal named but this app does not have yet (New Cancellation)."""
+    from .models import Insurer
+
+    name = request.POST.get("name", "").strip()
+    existing = portal.match_insurer(name, Insurer.objects.all()) if name else None
+    if existing is not None:  # already here (maybe inactive or spelled differently): use it
+        if not existing.active:
+            return JsonResponse({"ok": False, "errors": [f"{existing.name} is set up but inactive. Activate it under Insurers."]})
+        return JsonResponse({"ok": True, "id": existing.pk, "name": existing.name, "existing": True})
+    form = InsurerForm({
+        "name": name, "cancellation_email": request.POST.get("cancellation_email", ""),
+        "cc_list": "", "known_sender_addresses": "", "sla_hours": Insurer._meta.get_field("sla_hours").default,
+        "active": "on", "email_template": "",
+    })
+    if not form.is_valid():
+        return JsonResponse({"ok": False, "errors": [e for errs in form.errors.values() for e in errs]})
+    insurer = form.save()
+    return JsonResponse({"ok": True, "id": insurer.pk, "name": insurer.name, "existing": False})
+
+
+@require_POST
+@cancellations_role_required
 def case_preview(request):
     """JSON preview for the create form's "Save & send": the exact email, or why it can't be sent."""
     forms_, cover, error = _bind_create_forms(request)

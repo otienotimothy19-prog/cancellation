@@ -81,8 +81,15 @@ def _iso_date(value):
         return ""
 
 
+# Words that differ between how the portal and this app write the same company's name.
+_NOISE = {"limited", "ltd", "plc", "company", "co", "the", "group"}
+
+
 def _norm(name):
-    return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).replace(" limited", "").replace(" ltd", "").strip()
+    """Comparable form of a company name: lower case, no punctuation or legal suffixes, no spaces
+    ("Direct Line Assurance Co. Ltd" -> "directlineassurance")."""
+    words = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).split()
+    return "".join(w for w in words if w not in _NOISE)
 
 
 def match_insurer(portal_name, insurers=None):

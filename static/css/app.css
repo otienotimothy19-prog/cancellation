@@ -521,3 +521,8 @@ dialog.modal::backdrop { background: rgba(16, 29, 58, .45); }
 .inbox-row__pick { display: flex; align-items: flex-start; padding: 16px 0 0 14px; cursor: pointer; }
 .inbox-row__pick input { width: 16px; height: 16px; accent-color: var(--blue); }
 .quick-link { background: #fffaf0; }
+
+/* New Cancellation: add an insurer named by the Production Portal */
+.insurer-add { margin-top: 14px; padding: 14px 16px; border: 1px solid #f3d39b; border-radius: 10px; background: #fffaf0; font-size: 13.5px; }
+.insurer-add__row { display: flex; gap: 10px; flex-wrap: wrap; }
+.insurer-add__row input { flex: 1 1 260px; }

@@ -40,6 +40,17 @@
           {% include "components/field.html" with field=cover_form.asset_reference %}
           {{ cover_form.policy_number }}{{ cover_form.portal_ref }}
         </div>
+        {% if portal_enabled %}
+        <div class="insurer-add" id="insurer-add" data-url="{% url 'cancellations:insurer_quick_add' %}" hidden>
+          <p style="margin:0 0 10px"><strong id="insurer-add-name"></strong> (from the Production Portal) isn't set up here yet. Add it with the address cancellation requests go to; you can fine-tune it later under Insurers.</p>
+          <div class="insurer-add__row">
+            <label class="sr-only" for="insurer-add-email">Cancellation email</label>
+            <input type="email" id="insurer-add-email" placeholder="Insurer's cancellation email" autocomplete="off">
+            <button type="button" class="btn btn-primary" id="insurer-add-go">{% icon "plus" 16 %}<span data-label>Add insurer</span></button>
+          </div>
+          <div class="help" id="insurer-add-status" aria-live="polite"></div>
+        </div>
+        {% endif %}
         <details class="reveal" style="margin-top:16px"{% if cover_form.premium.value or cover_form.start_date.value or cover_form.end_date.value %} open{% endif %}>
           <summary>{% icon "chevron-right" 14 %}Optional: premium &amp; cover dates (to calculate the refund)</summary>
           <p class="help" style="margin:8px 0 12px">Fill in all three to get a pro-rata refund when the insurer confirms. Leave blank to skip the refund.</p>
@@ -254,10 +265,50 @@
         if (details) details.open = true;
       }
       const notes = ["Filled in from portal record " + item.ref + "."];
-      if (!item.insurer_id) notes.push(`Insurer “${item.insurer_name || "unknown"}” isn't set up here: choose it, or add it under Insurers first.`);
+      offerInsurer(item.insurer_id ? "" : item.insurer_name);
+      if (!item.insurer_id && !item.insurer_name) notes.push("The record names no insurer: choose it.");
       if (!item.certificate_number) notes.push("The record has no certificate number: enter it.");
       status.textContent = notes.join(" ");
       q("case-reason_code").focus();
+    }
+
+    /* An insurer the portal names but this app doesn't have yet: add it right here. */
+    const addBox = $("insurer-add");
+    function offerInsurer(name) {
+      if (!addBox) return;
+      addBox.hidden = !name;
+      if (!name) return;
+      addBox.dataset.name = name;
+      $("insurer-add-name").textContent = name;
+      $("insurer-add-status").textContent = "";
+      $("insurer-add-email").value = "";
+    }
+    if (addBox) {
+      const go = $("insurer-add-go"), email = $("insurer-add-email"), info = $("insurer-add-status");
+      const csrf = document.querySelector("[name='csrfmiddlewaretoken']").value;
+      async function add() {
+        go.disabled = true; info.textContent = "Adding…";
+        try {
+          const body = new URLSearchParams({name: addBox.dataset.name, cancellation_email: email.value.trim()});
+          const res = await fetch(addBox.dataset.url, {method: "POST", body, credentials: "same-origin",
+                                                      headers: {"X-CSRFToken": csrf, "Accept": "application/json"}});
+          const data = await res.json();
+          if (!data.ok) { info.textContent = data.errors.join(" "); return; }
+          const sel = q("cover-insurer");
+          if (!sel.querySelector(`option[value='${data.id}']`)) sel.add(new Option(data.name, data.id));
+          sel.value = String(data.id);
+          sel.dispatchEvent(new Event("change", {bubbles: true}));
+          addBox.hidden = true;
+          status.textContent = (data.existing ? `${data.name} was already set up and is now selected.` : `${data.name} added and selected.`);
+        } catch (e) {
+          info.textContent = "Could not add the insurer. Check your connection and try again.";
+        } finally {
+          go.disabled = false;
+        }
+      }
+      go.addEventListener("click", add);
+      email.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+      q("cover-insurer").addEventListener("change", () => { if (q("cover-insurer").value) addBox.hidden = true; });
     }
 
     function render(items) {

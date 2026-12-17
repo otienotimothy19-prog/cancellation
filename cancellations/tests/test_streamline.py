@@ -199,3 +199,49 @@ class ClosedCaseReplyTests(TestCase):
         late.refresh_from_db()
         case.refresh_from_db()
         self.assertEqual((late.classification, case.status), (C.INFO, S.CLOSED))
+
+
+class InsurerFromPortalTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_login(self.user)
+        self.url = reverse("cancellations:insurer_quick_add")
+
+    def test_spelling_differences_still_match(self):
+        from cancellations.services.portal import match_insurer
+
+        direct, apa = make_insurer("DIRECTLINE ASSURANCE"), make_insurer("APA Insurance")
+        insurers = [direct, apa]
+        for name in ["Direct Line Assurance Co. Ltd", "DIRECTLINE ASSURANCE COMPANY LIMITED", "Directline Assurance Plc"]:
+            with self.subTest(name):
+                self.assertEqual(match_insurer(name, insurers), direct)
+        self.assertEqual(match_insurer("APA INSURANCE (KENYA) LIMITED", insurers), apa)
+        self.assertIsNone(match_insurer("Madison General Insurance", insurers))
+
+    def test_add_from_the_form(self):
+        from cancellations.models import Insurer
+
+        r = self.client.post(self.url, {"name": "Madison General Insurance Kenya Ltd", "cancellation_email": "Cancel@Madison.test"}).json()
+        insurer = Insurer.objects.get(pk=r["id"])
+        self.assertEqual((r["ok"], r["existing"], insurer.cancellation_email, insurer.active, insurer.sla_hours),
+                         (True, False, "cancel@madison.test", True, 72))
+        again = self.client.post(self.url, {"name": "MADISON GENERAL INSURANCE KENYA LIMITED", "cancellation_email": ""}).json()
+        self.assertEqual((again["ok"], again["id"], again["existing"]), (True, insurer.pk, True))  # no duplicate
+        self.assertEqual(Insurer.objects.count(), 1)
+
+    def test_needs_a_valid_email_and_the_role(self):
+        from cancellations.models import Insurer
+
+        r = self.client.post(self.url, {"name": "Madison Insurance", "cancellation_email": "not-an-email"}).json()
+        self.assertFalse(r["ok"])
+        self.assertTrue(r["errors"])
+        self.assertFalse(Insurer.objects.exists())
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.client.force_login(make_user("norole", role=False))
+        self.assertEqual(self.client.post(self.url, {"name": "X", "cancellation_email": "a@b.test"}).status_code, 403)
+
+    def test_inactive_insurer_is_not_silently_reused(self):
+        make_insurer("Madison Insurance", active=False)
+        r = self.client.post(self.url, {"name": "Madison Insurance Ltd", "cancellation_email": "x@madison.test"}).json()
+        self.assertFalse(r["ok"])
+        self.assertIn("inactive", r["errors"][0])
