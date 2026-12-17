@@ -327,8 +327,9 @@ Set `EMAIL_PROVIDER=postmark` or `mailgun` to send through their API and receive
 | `SLA_CHECK_INTERVAL` | no | `300` | Seconds between SLA checks in the worker |
 | `APP_BASE_URL` | no | – | The site address without `URL_PREFIX`, e.g. `https://production.imoth.co.ke`; adds case links to reminder emails |
 | `URL_PREFIX` | no | – | Serve under a path of a shared address, e.g. `/cancellations` behind `production.imoth.co.ke` (see [docs/SAME-URL.md](docs/SAME-URL.md)). Empty: the app has its own address |
-| `PRODUCTION_PORTAL_URL` | no | – | Production Portal base URL (no trailing slash). With the token, adds "Find in Production Portal" to New Cancellation |
-| `PRODUCTION_PORTAL_TOKEN` | no | – | **Secret.** The portal's `CANCELLATIONS_API_TOKEN` (32–128 chars) |
+| `CANCELLATIONS_API_TOKEN` | no | – | **Secret.** One system: the portal's own key for this app, set **once at app level** so the portal and Cancellations read the same value. Takes precedence over `PRODUCTION_PORTAL_TOKEN` |
+| `PRODUCTION_PORTAL_URL` | no | `APP_BASE_URL` when `URL_PREFIX` is set | Production Portal base URL (no trailing slash). Under the portal's own address it is that address, so it can be left out |
+| `PRODUCTION_PORTAL_TOKEN` | no | – | **Secret.** Only for separate apps: a copy of the portal's `CANCELLATIONS_API_TOKEN` (32–128 chars) |
 | `CANCELLATIONS_SSO_SECRET` | no | – | **Secret.** One sign-in with the Production Portal: the same 32+ character value as the portal's `CANCELLATIONS_SSO_SECRET`. Off when unset. |
 | `INBOUND_WEBHOOK_SECRET` | Postmark/Mailgun | – | `user:password` Basic auth on the inbound webhook |
 | `POSTMARK_SERVER_TOKEN` | Postmark | – | Server API token |

@@ -87,7 +87,7 @@ class PortalSearchTests(TestCase):
         with mock.patch("cancellations.services.portal.urllib.request.urlopen", side_effect=err):
             data = self.client.get(self.url, {"by": "policy", "q": "MTR-777"}).json()
         self.assertFalse(data["ok"])
-        self.assertIn("token", data["error"])
+        self.assertIn("CANCELLATIONS_API_TOKEN once at app level", data["error"])
         with mock.patch("cancellations.services.portal.urllib.request.urlopen", side_effect=urllib.error.URLError("down")):
             data = self.client.get(self.url, {"by": "policy", "q": "MTR-777"}).json()
         self.assertIn("Could not reach", data["error"])

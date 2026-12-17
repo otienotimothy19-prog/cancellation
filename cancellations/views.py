@@ -627,8 +627,10 @@ def _connections():
          "off": "EMAIL_PROVIDER is console: emails are only written to the log."},
         {"name": "Production Portal search", "icon": "search", "ok": portal.enabled(),
          "value": host(settings.PRODUCTION_PORTAL_URL),
-         "detail": "Certificate lookup on New Cancellation and the cancellation check after confirmation",
-         "off": "Set PRODUCTION_PORTAL_URL and PRODUCTION_PORTAL_TOKEN."},
+         "detail": ("Certificate lookup on New Cancellation and the cancellation check after confirmation"
+                    + (" · key shared with the portal (CANCELLATIONS_API_TOKEN)"
+                       if settings.PRODUCTION_PORTAL_TOKEN_SOURCE == "CANCELLATIONS_API_TOKEN" else "")),
+         "off": "Set CANCELLATIONS_API_TOKEN at app level (the portal's key, shared), and APP_BASE_URL."},
         {"name": "Sign in with the Production Portal", "icon": "log-in",
          "ok": bool(settings.PORTAL_SSO_LOGIN_URL), "value": host(settings.PRODUCTION_PORTAL_URL),
          "detail": "Staff open Cancellations from the portal sidebar without a second password",

@@ -263,8 +263,13 @@ APP_BASE_URL = env("APP_BASE_URL", "")  # site address without URL_PREFIX, e.g. 
 # --- Production Portal (certificate records) -------------------------------
 # Read-only lookup of issued certificates via the portal's Bearer-token API
 # (/api/underwriting/v1). Both unset = the "Find in Production Portal" search is hidden.
-PRODUCTION_PORTAL_URL = (env("PRODUCTION_PORTAL_URL", "") or "").rstrip("/")  # e.g. https://imoth-portal-xxxxx.ondigitalocean.app
-PRODUCTION_PORTAL_TOKEN = env("PRODUCTION_PORTAL_TOKEN", "")  # same value as the portal's CANCELLATIONS_API_TOKEN
+# One system: when Cancellations is served under the portal's own address (URL_PREFIX), the portal is
+# that same site, and the key is read from the portal's own variable, so there is one value to set.
+PRODUCTION_PORTAL_URL = (env("PRODUCTION_PORTAL_URL", "") or (APP_BASE_URL if URL_PREFIX else "") or "").rstrip("/")
+if env("CANCELLATIONS_API_TOKEN", ""):  # the portal's variable, set once at app level for both
+    PRODUCTION_PORTAL_TOKEN, PRODUCTION_PORTAL_TOKEN_SOURCE = env("CANCELLATIONS_API_TOKEN"), "CANCELLATIONS_API_TOKEN"
+else:  # separate apps: a copy of the portal's CANCELLATIONS_API_TOKEN
+    PRODUCTION_PORTAL_TOKEN, PRODUCTION_PORTAL_TOKEN_SOURCE = env("PRODUCTION_PORTAL_TOKEN", ""), "PRODUCTION_PORTAL_TOKEN"
 PRODUCTION_PORTAL_TIMEOUT = int(env("PRODUCTION_PORTAL_TIMEOUT", "10"))
 
 # How often the worker re-checks confirmed cases against the Production Portal, and for how long.
