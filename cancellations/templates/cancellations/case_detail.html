@@ -188,6 +188,12 @@
           {% include "components/empty_state.html" with icon="paperclip" title="No documents yet" compact=True %}
         {% endif %}
       </div>
+      {% if can_fetch_certificate %}
+      <form method="post" action="{% url 'cancellations:case_portal_certificate' case.pk %}" class="card__body" style="padding-top:0">{% csrf_token %}
+        <button class="btn btn-secondary btn-sm" data-busy-label="Fetching…">{% icon "download" 14 %}<span data-label>Attach certificate from the portal</span></button>
+        <span class="help">Portal record {{ case.cover.portal_ref }}</span>
+      </form>
+      {% endif %}
       <form method="post" enctype="multipart/form-data" action="{% url 'cancellations:document_upload' case.pk %}" class="card__foot">
         {% csrf_token %}
         <div class="form-grid" style="align-items:start">

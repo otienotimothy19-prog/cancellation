@@ -37,13 +37,20 @@ class SaveAndSendTests(TestCase):
         self.assertEqual(list(case.events.values_list("action", flat=True)), ["CREATED", "DOCUMENT_ADDED", "SENT"])
 
     def test_save_and_send_with_missing_document_keeps_draft(self):
+        # Only an insurer that demands its own signed form can still block sending for a missing document.
+        strict = make_insurer("Strict Co", requires_signed_form=True)
         r = self.client.post(reverse("cancellations:case_create"),
-                             {**self.data(**{"doc-doc_type": ""}), "action": "send"}, follow=True)
+                             {**self.data(**{"doc-doc_type": "", "cover-insurer": strict.pk}), "action": "send"}, follow=True)
         case = CancellationCase.objects.get()
         self.assertEqual(case.status, S.DRAFT)
         self.assertContains(r, "not sent yet")
-        self.assertContains(r, "Required document missing: Signed client request")
+        self.assertContains(r, "signed cancellation form")
         self.assertEqual(len(mail.outbox), 0)
+
+    def test_send_without_any_document(self):
+        self.client.post(reverse("cancellations:case_create"), {**self.data(**{"doc-doc_type": ""}), "action": "send"})
+        self.assertEqual(CancellationCase.objects.get().status, S.SENT)
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_plain_save_is_still_a_draft(self):
         self.client.post(reverse("cancellations:case_create"), {**self.data(), "doc-file": pdf_upload(), "action": "draft"})
@@ -67,13 +74,11 @@ class SaveAndSendTests(TestCase):
         self.assertEqual(len(mail.outbox), 0)
 
     def test_preview_lists_what_blocks_sending(self):
-        res = self.preview(**{"doc-has_file": "0"})
-        self.assertFalse(res["ok"])
-        self.assertIn("Required document missing: Signed client request.", res["problems"])
-        self.assertTrue(res["body"])  # still shows the email so it can be checked
+        self.assertTrue(self.preview(**{"doc-has_file": "0"})["ok"])  # no document needed
         insurer = make_insurer("Strict Co", requires_signed_form=True)
         res = self.preview(**{"doc-has_file": "1", "cover-insurer": insurer.pk})
         self.assertTrue(any("signed cancellation form" in p for p in res["problems"]), res["problems"])
+        self.assertTrue(res["body"])  # still shows the email so it can be checked
         res = self.preview(**{"case-reason_code": "NON_PAYMENT", "doc-has_file": "0"})
         self.assertTrue(any("outstanding amount" in p for p in res["problems"]), res["problems"])
 
@@ -116,7 +121,7 @@ class SimplifiedFormTests(TestCase):
         r = self.client.get(reverse("cancellations:case_create"))
         self.assertEqual(r.context["case_form"]["effective_date"].value(), timezone.localdate())
         self.assertContains(r, "Client &amp; cancellation")
-        self.assertContains(r, "Document &amp; review")
+        self.assertContains(r, "Documents &amp; review")
         self.assertNotContains(r, 'name="doc-source"')
 
     def test_upload_needs_only_file_and_type(self):

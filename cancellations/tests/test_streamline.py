@@ -45,22 +45,16 @@ class NewCancellationTests(TestCase):
         self.post(today - dt.timedelta(days=30), today + dt.timedelta(days=300))
         self.assertEqual(CancellationCase.objects.get().effective_date, today)
 
-    def test_document_type_follows_the_reason(self):
+    def test_untyped_upload_is_kept_as_other(self):
         today = timezone.localdate()
         self.post(today - dt.timedelta(days=30), today + dt.timedelta(days=300), **{"doc-doc_type": ""})
         case = CancellationCase.objects.get()
-        self.assertEqual(case.documents.get().type, DocType.SIGNED_REQUEST)
+        self.assertEqual(case.documents.get().type, DocType.OTHER)
 
-    def test_document_type_still_needed_when_the_reason_names_none(self):
-        today = timezone.localdate()
-        r = self.post(today - dt.timedelta(days=30), today + dt.timedelta(days=300), **{
-            "doc-doc_type": "", "case-reason_code": "REPLACED", "case-new_policy_number": "NEW-1"})
-        self.assertContains(r, "Choose the document type")
-        self.assertFalse(CancellationCase.objects.exists())
-
-    def test_form_page_lists_document_codes_for_the_script(self):
+    def test_form_says_documents_are_optional(self):
         page = self.client.get(reverse("cancellations:case_create"))
-        self.assertContains(page, '"document_codes": ["SIGNED_REQUEST"]')
+        self.assertContains(page, "Other document (optional)")
+        self.assertContains(page, '"document_codes": []')
 
 
 class QuickLinkTests(TestCase):

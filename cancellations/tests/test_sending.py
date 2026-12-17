@@ -35,22 +35,22 @@ class SendBlockingTests(TestCase):
         attach(case, self.user)
         self.assertBlocked(case, "Effective date is missing")
 
-    def test_missing_required_document(self):
-        case = make_case(self.user, reason_code="CLIENT_REQUEST")
-        self.assertBlocked(case, "Signed client request")
-
-    def test_wrong_document_type_does_not_count(self):
-        case = make_case(self.user, reason_code="ASSET_DISPOSED")
-        attach(case, self.user, DocType.SIGNED_REQUEST)
-        self.assertBlocked(case, "Proof of sale")
-
-    def test_each_reason_document_requirement(self):
-        for code, doc in [("ASSET_DISPOSED", "Proof of sale"),
-                          ("INSURER_INITIATED", "Insurer's notice"), ("CLIENT_REQUEST", "Signed client request")]:
+    def test_no_reason_requires_a_document(self):
+        # The certificate PDF from the Production Portal goes with every request; anything else is optional.
+        for code in ["CLIENT_REQUEST", "ASSET_DISPOSED", "INSURER_INITIATED", "MISREPRESENTATION"]:
             with self.subTest(code=code):
                 case = make_case(self.user, cover=make_cover(policy_number=f"P-{code}", insurer=make_insurer(code)),
                                  reason_code=code)
-                self.assertTrue(any(doc in p for p in send_blockers(case)))
+                self.assertEqual(send_blockers(case), [])
+
+    def test_insurer_signed_form_is_still_required_and_must_be_that_type(self):
+        insurer = make_insurer("Strict Co", requires_signed_form=True)
+        case = make_case(self.user, cover=make_cover(policy_number="P-STRICT", insurer=insurer))
+        self.assertBlocked(case, "signed cancellation form")
+        attach(case, self.user, DocType.SIGNED_REQUEST)  # the wrong type does not count
+        self.assertBlocked(case, "signed cancellation form")
+        attach(case, self.user, DocType.SIGNED_FORM)
+        self.assertEqual(send_blockers(case), [])
 
     def test_misrepresentation_evidence_is_optional(self):
         case = make_case(self.user, cover=make_cover(policy_number="P-MIS", insurer=make_insurer("Mis")),

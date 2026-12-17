@@ -64,14 +64,13 @@ class CreateAndSendFlowTests(TestCase):
         self.assertEqual(case.status, S.SENT)
         self.assertEqual(len(mail.outbox), 1)
 
-    def test_draft_saved_without_document_but_send_blocked(self):
+    def test_draft_without_document_can_be_sent(self):
         self.post_create(**{"doc-file": "", "doc-doc_type": ""})
         case = CancellationCase.objects.get()
-        r = self.client.post(reverse("cancellations:case_send", args=[case.pk]), follow=True)
-        self.assertContains(r, "Required document missing")
+        self.client.post(reverse("cancellations:case_send", args=[case.pk]))
         case.refresh_from_db()
-        self.assertEqual(case.status, S.DRAFT)
-        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(case.status, S.SENT)
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_effective_date_outside_cover_rejected(self):
         r = self.post_create(**{"cover-start_date": "2020-01-01", "cover-end_date": "2020-12-31"})  # today is outside it

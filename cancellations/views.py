@@ -149,7 +149,8 @@ def _bind_create_forms(request):
     """Bind and validate the three create-form parts. Returns (forms, cover_or_None, error_or_None)."""
     cover_form = CoverChoiceForm(request.POST or None, prefix="cover")
     reason = REASONS.get(request.POST.get("case-reason_code", "")) if request.method == "POST" else None
-    default_type = reason.required_documents[0] if reason and len(reason.required_documents) == 1 else None
+    default_type = (reason.required_documents[0] if reason and len(reason.required_documents) == 1
+                    else DocType.OTHER)  # an optional upload with no type chosen is kept as "Other"
     doc_form = DocumentForm(request.POST or None, request.FILES or None, prefix="doc", default_type=default_type)
     case_form = CaseForm(request.POST or None, prefix="case")  # effective date/time: locked to "now" (see CaseForm)
     forms_ = {"cover_form": cover_form, "case_form": case_form, "doc_form": doc_form}
@@ -188,8 +189,13 @@ def case_create(request):
                 doc = save_uploaded_document(case, doc_form.cleaned_data["file"], doc_form.cleaned_data["doc_type"],
                                              doc_form.cleaned_data["source"], request.user)
                 log_event(case, "DOCUMENT_ADDED", request.user, case.status, case.status, str(doc))
+        cert = portal.attach_certificate(case, request.user.email, request.user)  # before any send: goes with it
+        if cover.portal_ref and portal.enabled() and not cert:
+            messages.warning(request, "The certificate PDF could not be fetched from the Production Portal; "
+                                      "use “Attach certificate from the portal” on the case, or upload one.")
         if request.POST.get("action") != "send":
-            messages.success(request, f"Saved {case.reference} as a draft.")
+            messages.success(request, f"Saved {case.reference} as a draft"
+                                      + (" with the certificate from the Production Portal." if cert else "."))
             return redirect(case)
         try:
             send_case(case, request.user)
@@ -257,9 +263,14 @@ def case_preview(request):
     problems = content_blockers(case, {doc_type} if (has_file and doc_type) else set())
     insurer = cover.insurer
     subject, body = render_email(case, reference="IMOTH-CXL-NNNNNN (number assigned on save)")
+    attachments = []
+    if portal.enabled() and cover.portal_ref:
+        attachments.append(f"Certificate PDF from the Production Portal (record {cover.portal_ref})")
+    if has_file:
+        attachments.append("Your uploaded document")
     return JsonResponse({
         "ok": not problems, "problems": problems, "to": insurer.cancellation_email,
-        "cc": insurer.cc_addresses, "subject": subject, "body": body,
+        "cc": insurer.cc_addresses, "subject": subject, "body": body, "attachments": attachments,
     })
 
 
@@ -280,7 +291,7 @@ def _unsaved_cover(cover_form):
     return Cover(client_name=d.get("client_name") or "", policy_number=(d.get("policy_number") or "").strip(),
                  insurer=d.get("insurer"), asset_reference=d.get("asset_reference") or "", premium=d.get("premium"),
                  start_date=d.get("start_date"), end_date=d.get("end_date"),
-                 certificate_number=(d.get("certificate_number") or "").strip())
+                 certificate_number=(d.get("certificate_number") or "").strip(), portal_ref=d.get("portal_ref") or "")
 
 
 @cancellations_role_required
@@ -330,6 +341,8 @@ def case_detail(request, pk):
         "preview_body": preview_body,
         "can_close": case.status in (S.CONFIRMED, S.REJECTED, S.QUERY),
         "portal_enabled": portal.enabled(),
+        "can_fetch_certificate": bool(portal.enabled() and case.cover.portal_ref
+                                      and not case.documents.filter(type=DocType.PORTAL_CERTIFICATE).exists()),
         "progress": _progress(case),
         **_upload_limits(),
         "follow_up_form": _follow_up_form(case) if case.status == S.QUERY else None,
@@ -496,6 +509,20 @@ def case_portal_check(request, pk):
         messages.error(request, str(exc))
     else:
         messages.success(request, CancellationCase.PortalStatus(status).label + ".")
+    return redirect(case)
+
+
+@require_POST
+@cancellations_role_required
+def case_portal_certificate(request, pk):
+    """Fetch the cover's certificate PDF from the Production Portal onto the case (again)."""
+    case = get_object_or_404(CancellationCase.objects.select_related("cover"), pk=pk)
+    doc = portal.attach_certificate(case, request.user.email, request.user)
+    if doc:
+        messages.success(request, f"Attached {doc.original_name} from the Production Portal.")
+    else:
+        messages.error(request, "No certificate PDF could be fetched from the Production Portal for this cover. "
+                                "Upload one if you have it; it is not required to send.")
     return redirect(case)
 
 

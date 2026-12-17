@@ -8,6 +8,7 @@ staff member's email passed in X-Imoth-Staff.
 """
 
 import json
+import os
 import logging
 import re
 import urllib.error
@@ -240,3 +241,76 @@ def check_due(limit=50, now=None):
             break
         counts[status] = counts.get(status, 0) + 1
     return counts
+
+
+MAX_CERTIFICATE_BYTES = 10 * 1024 * 1024
+
+
+def fetch_certificate(ref, staff_email):
+    """(filename, pdf bytes) of a portal record's certificate, or None if the record has none.
+
+    Raises PortalError when the portal cannot be asked.
+    """
+    ref = (ref or "").strip()
+    if not enabled() or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", ref):
+        return None
+    url = f"{settings.PRODUCTION_PORTAL_URL}/api/underwriting/v1/records/{urllib.parse.quote(ref)}/certificate"
+    request = urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {settings.PRODUCTION_PORTAL_TOKEN}", "Accept": "application/pdf",
+        "X-Imoth-Staff": staff_email or "", "User-Agent": "imoth-cancellations",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=settings.PRODUCTION_PORTAL_TIMEOUT) as response:
+            data = response.read(MAX_CERTIFICATE_BYTES + 1)
+            disposition = response.headers.get("Content-Disposition", "")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        logger.warning("Production Portal returned %s for a certificate", exc.code)
+        raise PortalError(f"The Production Portal refused the certificate ({exc.code}).") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise PortalError(f"Could not reach the Production Portal: {exc}") from exc
+    if len(data) > MAX_CERTIFICATE_BYTES or not data.startswith(b"%PDF-"):
+        return None
+    match = re.search(r'filename="([^"]+)"', disposition)
+    name = os.path.basename(match.group(1)) if match else f"{ref}.pdf"
+    if not name.lower().endswith(".pdf"):
+        name += ".pdf"
+    return name, data
+
+
+def attach_certificate(case, staff_email, actor=None):
+    """Store the cover's certificate PDF from the portal on the case (once). Returns the document, or None.
+
+    Never raises: a missing certificate or an unreachable portal is logged on the case, nothing more.
+    """
+    from ..reasons import DocType
+    from .documents import save_bytes_document
+    from .workflow import log_event
+
+    cover = case.cover
+    if not cover.portal_ref or not enabled():
+        return None
+    existing = case.documents.filter(type=DocType.PORTAL_CERTIFICATE).first()
+    if existing:
+        return existing
+    try:
+        found = fetch_certificate(cover.portal_ref, staff_email)
+    except PortalError as exc:
+        log_event(case, "PORTAL_CERTIFICATE_MISSING", actor, case.status, case.status, str(exc))
+        return None
+    if not found:
+        log_event(case, "PORTAL_CERTIFICATE_MISSING", actor, case.status, case.status,
+                  f"Portal record {cover.portal_ref} has no certificate PDF.")
+        return None
+    name, data = found
+    try:
+        doc = save_bytes_document(case=case, email=None, name=name, data=data,
+                                  doc_type=DocType.PORTAL_CERTIFICATE, source="staff")
+    except Exception as exc:  # e.g. storage trouble: the request can still go without it
+        logger.warning("Could not store the portal certificate for %s: %s", case.reference, exc)
+        log_event(case, "PORTAL_CERTIFICATE_MISSING", actor, case.status, case.status, f"Could not store it: {exc}")
+        return None
+    log_event(case, "PORTAL_CERTIFICATE_ATTACHED", actor, case.status, case.status,
+              f"{name} from portal record {cover.portal_ref}")
+    return doc

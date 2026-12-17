@@ -106,11 +106,11 @@
   {% if doc_form %}
   <section class="form-section" aria-labelledby="sec-c">
     <div class="form-section__head"><span class="step">C</span>
-      <div><h2 id="sec-c">Document &amp; review</h2><p>Attach the supporting document, then check the essentials. “Save &amp; send” shows the exact email before anything goes out.</p></div>
+      <div><h2 id="sec-c">Documents &amp; review</h2><p>{% if portal_enabled %}The certificate PDF from the Production Portal is attached automatically. Add another document only if you have one.{% else %}Add a supporting document if you have one.{% endif %} “Save &amp; send” shows the exact email before anything goes out.</p></div>
     </div>
     <div class="form-section__body">
       <div class="form-grid">
-        <div class="span-all">{% include "components/dropzone.html" with field=doc_form.file label="Supporting document" %}</div>
+        <div class="span-all">{% include "components/dropzone.html" with field=doc_form.file label="Other document (optional)" %}</div>
         {% include "components/field.html" with field=doc_form.doc_type label="Document type" %}
       </div>
       <dl class="summary" id="summary" style="margin-top:20px">
@@ -119,7 +119,7 @@
         <div><dt>Insurer</dt><dd data-sum="insurer"></dd></div>
         <div><dt>Reason</dt><dd data-sum="reason"></dd></div>
         <div><dt>Effective date</dt><dd data-sum="effective"></dd></div>
-        <div><dt>Document</dt><dd data-sum="document"></dd></div>
+        <div><dt>Documents</dt><dd data-sum="document"></dd></div>
       </dl>
       <ul class="checklist" id="checklist" aria-live="polite"></ul>
     </div>
@@ -149,7 +149,7 @@
     <div id="pv-loading" class="loading" hidden>{% icon "loader" 20 %} Preparing preview…</div>
     <div id="pv-problems" class="alert alert--error" style="margin-bottom:14px" hidden></div>
     <div id="pv-email" hidden>
-      <dl class="kv kv--compact"><dt>To</dt><dd id="pv-to"></dd><dt>Cc</dt><dd id="pv-cc"></dd><dt>Subject</dt><dd id="pv-subject"></dd></dl>
+      <dl class="kv kv--compact"><dt>To</dt><dd id="pv-to"></dd><dt>Cc</dt><dd id="pv-cc"></dd><dt>Subject</dt><dd id="pv-subject"></dd><dt>Attached</dt><dd id="pv-attached"></dd></dl>
       <pre class="mail" id="pv-body"></pre>
     </div>
   </div>
@@ -387,7 +387,10 @@
     const time = q("case-effective_time") ? q("case-effective_time").value : "";
     setSum("effective", fmtDate(q("case-effective_date").value) + (q("case-effective_date").value && time ? " at " + time : ""));
     const file = q("doc-file").files[0];
-    setSum("document", file ? `${file.name} (${selectedText(q("doc-doc_type")) || "type not chosen"})` : "");
+    const portalCert = $("portal-search") && q("cover-portal_ref") && q("cover-portal_ref").value;
+    setSum("document", [portalCert ? "Certificate PDF from the Production Portal" : "",
+                        file ? `${file.name} (${selectedText(q("doc-doc_type")) || "type not chosen"})` : ""]
+                       .filter(Boolean).join(" + "));
 
     // Checklist of what sending needs (the server re-checks everything).
     const m = meta[reason.value] || {fields: [], documents: []};
@@ -451,6 +454,7 @@
       $("pv-to").textContent = res.to;
       $("pv-cc").textContent = (res.cc || []).join(", ") || "—";
       $("pv-subject").textContent = res.subject;
+      $("pv-attached").textContent = (res.attachments || []).join(" · ") || "Nothing";
       $("pv-body").textContent = res.body;
     }
     $("pv-send").hidden = !res.ok;
